@@ -3,12 +3,40 @@ name: Release
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Find unpublished version
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' analyzer/Cargo.toml | head -1)"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "The tag must match the analyzer version." >&2
+            exit 1
+          fi
+          if git show-ref --verify --quiet "refs/tags/$tag" && ! gh release view "$tag" >/dev/null 2>&1; then
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: version
+    if: needs.version.outputs.tag != ''
     strategy:
       fail-fast: false
       matrix:
@@ -20,6 +48,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag }}
       - name: Select native stable Rust
         run: rustup default stable
       - name: Build and test analyzer
@@ -27,7 +57,10 @@ jobs:
           cargo build --release --locked --manifest-path analyzer/Cargo.toml
           cargo test --release --locked --manifest-path analyzer/Cargo.toml
       - name: Smoke test and package
-        run: python .github/package_release.py ${{ matrix.platform }}
+        env:
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
+        shell: bash
+        run: GITHUB_REF_NAME="$RELEASE_TAG" python .github/package_release.py ${{ matrix.platform }}
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.platform }}
@@ -35,7 +68,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -49,7 +82,7 @@ jobs:
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -euo pipefail
           linux="Ozone-for-Embassy-${TAG}-linux-x86_64.tar.gz"
