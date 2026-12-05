@@ -3,7 +3,7 @@ use crate::project::{body, resolve_path, tokens};
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     fs,
-    io::{Read, Write},
+    io::Write,
     ops::Range,
     path::{Path, PathBuf},
 };
@@ -25,6 +25,7 @@ pub struct Plan {
     pub updated: String,
     pub firmware: String,
     pub hooks: Vec<String>,
+    output: String,
     pub toolbar: usize,
 }
 
@@ -225,22 +226,33 @@ impl Plan {
             updated,
             firmware,
             hooks,
+            output,
             toolbar,
         })
     }
 
     pub fn apply(&self) -> Result<PathBuf> {
-        let mut file = fs::File::open(&self.project)?;
-        file.try_lock()
+        let dir = self.project.parent().context("Missing project directory")?;
+        // Hold a separate lock across the replacement. Windows can reject replacing
+        // an existing file while the destination itself has an open handle.
+        let cache = dir.join(&self.output);
+        fs::create_dir_all(&cache)?;
+        let lock = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(cache.join("setup.lock"))
+            .context("Cannot open the setup lock")?;
+        lock.try_lock()
             .context("Project is busy. Reopen the preview and retry.")?;
-        let mut current = String::new();
-        file.read_to_string(&mut current)?;
+        let current =
+            fs::read_to_string(&self.project).context("Cannot reread the selected project")?;
         ensure!(
             current == self.original,
             "The project changed after preview. Select it again to review its current contents."
         );
-        let dir = self.project.parent().context("Missing project directory")?;
-        let permissions = file.metadata()?.permissions();
+        let permissions = fs::metadata(&self.project)?.permissions();
         ensure!(!permissions.readonly(), "This project is read-only.");
         let mut update = NamedTempFile::new_in(dir)?;
         update.write_all(self.updated.as_bytes())?;
@@ -258,6 +270,10 @@ impl Plan {
             let path = self.project.with_extension(ext);
             match backup.persist_noclobber(&path) {
                 Ok(_) => {
+                    ensure!(
+                        fs::read(&self.project)? == current.as_bytes(),
+                        "The project changed while applying. Select it again to review its current contents."
+                    );
                     update.persist(&self.project).with_context(|| {
                         format!(
                             "Could not replace the project. Original saved at {}",

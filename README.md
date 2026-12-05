@@ -1,17 +1,17 @@
 # Ozone for Embassy
 
-在 SEGGER Ozone 中查看 Rust Embassy 任务，沿挂起的 Future 找到业务代码或依赖库中实际等待的 `.await`。v0.2.0 新增 **Embassy Project Setup**：选中已有的 `.jdebug`，预览后应用，就可以继续用原工程调试。使用已编译的固件 ELF 无需改动固件，也无需安装 Rust、Python 或 Node.js。
+在 SEGGER Ozone 中查看 Rust Embassy 任务，沿挂起的 Future 找到业务代码或依赖库中实际等待的 `.await`。v0.2.1 新增 **Embassy Project Setup**：选中已有的 `.jdebug`，预览后应用，就可以继续用原工程调试。使用已编译的固件 ELF 无需改动固件，也无需安装 Rust、Python 或 Node.js。
 
 ## 下载
 
 按**运行 Ozone 的电脑**选择发行包。两个包均包含配置器、ELF 分析器、Ozone 脚本、示例工程和本说明。
 
-| 主机系统 | v0.2.0 发行包 | 解压后的启动入口 |
+| 主机系统 | v0.2.1 发行包 | 解压后的启动入口 |
 | --- | --- | --- |
-| Windows AMD64（x64） | [下载 Windows ZIP](https://github.com/WeiyiHuang25/Ozone_for_Embassy/releases/download/v0.2.0/Ozone-for-Embassy-v0.2.0-windows-amd64.zip) | 双击 `bin/embassy-elf.exe` |
-| Linux x86_64 | [下载 Linux tar.gz](https://github.com/WeiyiHuang25/Ozone_for_Embassy/releases/download/v0.2.0/Ozone-for-Embassy-v0.2.0-linux-x86_64.tar.gz) | 在解压目录运行 `./bin/embassy-elf` |
+| Windows AMD64（x64） | [下载 Windows ZIP](https://github.com/WeiyiHuang25/Ozone_for_Embassy/releases/download/v0.2.1/Ozone-for-Embassy-v0.2.1-windows-amd64.zip) | 双击 `bin/embassy-elf.exe` |
+| Linux x86_64 | [下载 Linux tar.gz](https://github.com/WeiyiHuang25/Ozone_for_Embassy/releases/download/v0.2.1/Ozone-for-Embassy-v0.2.1-linux-x86_64.tar.gz) | 在解压目录运行 `./bin/embassy-elf` |
 
-解压到准备长期保留的位置，保留包内的 `bin/` 和 `ozone/` 目录。业务工程和固件 ELF 可以留在原处。如需校验下载，可用 Windows PowerShell 的 `Get-FileHash -Algorithm SHA256 <压缩包>`，或在 Linux 将校验文件和压缩包放在同目录后运行 `sha256sum --ignore-missing -c SHA256SUMS.txt`。[SHA-256 校验文件](https://github.com/WeiyiHuang25/Ozone_for_Embassy/releases/download/v0.2.0/SHA256SUMS.txt)
+解压到准备长期保留的位置，保留包内的 `bin/` 和 `ozone/` 目录。业务工程和固件 ELF 可以留在原处。如需校验下载，可用 Windows PowerShell 的 `Get-FileHash -Algorithm SHA256 <压缩包>`，或在 Linux 将校验文件和压缩包放在同目录后运行 `sha256sum --ignore-missing -c SHA256SUMS.txt`。[SHA-256 校验文件](https://github.com/WeiyiHuang25/Ozone_for_Embassy/releases/download/v0.2.1/SHA256SUMS.txt)
 
 ## 接入已有工程
 
@@ -26,7 +26,7 @@ GUI 适用于 `OnProjectLoad` 中用单个字面路径 `File.Open("…")` 打开
 
 - **恢复工程。** 配置器在原文件旁保存 `工程名.jdebug.embassy.bak`。重名时新备份带数字后缀。关闭工程后，将对应备份复制回原 `.jdebug` 即可恢复接入前的内容。
 - **重复接入。** 已配置的工程会收到提示。若预览期间其他程序修改了工程，重新选择文件即可查看最新预览。配置器会把主机工具和插件脚本的位置写入工程；如果以后移动安装目录，需要同步更新这些路径。
-- **从 v0.1.0 迁移。** 已手动接入旧版的工程可以继续使用旧配置。要改用 GUI，请选用接入前的工程副本或版本控制中的原始 `.jdebug`，先保留之后新增的业务调试设置，再用 v0.2.0 接入。GUI 会识别已有的 Embassy 代码，不会自动将旧脚本升级为新模板。
+- **从 v0.1.0 迁移。** 已手动接入旧版的工程可以继续使用旧配置。要改用 GUI，请选用接入前的工程副本或版本控制中的原始 `.jdebug`，先保留之后新增的业务调试设置，再用 v0.2.1 接入。GUI 会识别已有的 Embassy 代码，不会自动将旧脚本升级为新模板。
 
 接入后，可直接阅读[查看任务与等待链](#查看任务与等待链)和[重新编译与热重载](#重新编译与热重载)。没有现成工程时，可以先[运行示例](#运行示例)。
 
