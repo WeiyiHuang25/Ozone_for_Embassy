@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as tmp:
     project = example / "two-awaits.jdebug"
     script = project.read_text(encoding="utf-8")
     old = "$(ProjectDir)/../../analyzer/target/release/embassy-elf"
-    if script.count(old) != 2:
+    if script.count(old) != 3:
         sys.exit("Expected the example to reference the analyzer and viewer.")
     project.write_text(script.replace(old, f"$(ProjectDir)/../../bin/{exe}"), encoding="utf-8")
 

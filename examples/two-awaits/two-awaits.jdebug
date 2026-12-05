@@ -1,5 +1,6 @@
-// Example for STM32F407VG. Use the same ELF in File.Open and Process.Exec.
+// Example for STM32F407VG. The analyzer reads the selected project file.
 static int EmbassyApplied;
+static int EmbassyProjectCancelled;
 static int EmbassyEnabled;
 static int EmbassyUseAnalyzer;
 
@@ -131,7 +132,14 @@ int EmbassyRefresh(int firstLoad) {
   int loaded;
   int notify;
   if (EmbassyUseAnalyzer) {
-    status = Process.Exec("$(ProjectDir)/../../analyzer/target/release/embassy-elf", "\"$(ProjectDir)/target/thumbv7em-none-eabihf/debug/two-awaits\" \"$(ProjectDir)/target/ozone/Embassy.generated.js\"", 120000);
+    if (firstLoad) {
+      status = Process.Exec("$(ProjectDir)/../../analyzer/target/release/embassy-elf", "--project-open \"$(ProjectDir)\" \"$(ProjectDir)/target/ozone/Embassy.generated.js\"", 600000);
+      EmbassyProjectCancelled = (status == 21);
+    } else if (EmbassyProjectCancelled) {
+      status = 21;
+    } else {
+      status = Process.Exec("$(ProjectDir)/../../analyzer/target/release/embassy-elf", "--project-refresh \"$(ProjectDir)\" \"$(ProjectDir)/target/ozone/Embassy.generated.js\"", 120000);
+    }
   } else {
     status = 20;
     if (Elf.GetExprValue("sizeof(embassy_executor::raw::TaskHeader)") > 0) {
@@ -143,7 +151,7 @@ int EmbassyRefresh(int firstLoad) {
   if (cached) {
     status = status - 64;
   }
-  if (status == 20) {
+  if ((status == 20) || (status == 21)) {
     EmbassyPanelEnable(0);
     if ((EmbassyApplied == 1) || (EmbassyApplied == -1)) {
       EmbassyClearDetails();
@@ -229,6 +237,11 @@ int EmbassyRefresh(int firstLoad) {
   return 0;
 }
 
+// Keep the firmware selected in the project wizard in this one place.
+int EmbassyOpenFirmware(void) {
+  return File.Open("$(ProjectDir)/target/thumbv7em-none-eabihf/debug/two-awaits");
+}
+
 void OnProjectLoad(void) {
   EmbassyPanelButtonPosition = 1;
   EmbassyEnabled = 1;
@@ -237,7 +250,7 @@ void OnProjectLoad(void) {
   Project.SetHostIF("USB", "");
   Project.SetTargetIF("SWD");
   Project.SetTIFSpeed("4 MHz");
-  File.Open("$(ProjectDir)/target/thumbv7em-none-eabihf/debug/two-awaits");
+  EmbassyOpenFirmware();
 }
 
 void AfterProjectLoad(void) {
@@ -251,7 +264,7 @@ void BeforeTargetDownload(void) {
 
 // Explicit same-path reimport, including while disconnected.
 void EmbassyReload(void) {
-  if (File.Open("$(ProjectDir)/target/thumbv7em-none-eabihf/debug/two-awaits") == 0) {
+  if (EmbassyOpenFirmware() == 0) {
     EmbassyRefresh(0);
   }
 }

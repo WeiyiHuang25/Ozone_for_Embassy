@@ -31,7 +31,17 @@ def check(project):
         return sorted(v for v in pool["awaitMap"]["sites"].values() if "main.rs:" in v)
 
     build()
-    first = analyze(32)
+    def project_index(mode, status):
+        result = subprocess.run([binary, mode, project, script])
+        assert result.returncode == status, (mode, result.returncode, status)
+
+    project_index("--project-open", 32)
+    binding = script.with_suffix(".project.json")
+    assert Path(json.loads(binding.read_text())).samefile(project / "two-awaits.jdebug")
+    # A new sibling after opening must not change the choice or prompt during a download.
+    (project / "another.jdebug").write_text("void OnProjectLoad() {}")
+    project_index("--project-refresh", 96)
+    first = analyze(96)
     assert analyze(96) == first
     smart = script.with_suffix(".smartview.js")
     smart.write_text("// Interrupted SmartView output\n")
@@ -44,7 +54,8 @@ def check(project):
     assert analyze(96) == first
     source.write_text(source.read_text().replace("    FIRST.wait().await;", "\n    FIRST.wait().await;"))
     build()
-    second = analyze(32)
+    project_index("--project-refresh", 32)
+    second = analyze(96)
     assert first["sha256"] != second["sha256"]
     for old, new in zip(worker_sites(first), worker_sites(second), strict=True):
         path, line = old.rsplit(":", 1)

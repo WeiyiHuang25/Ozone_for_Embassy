@@ -1,6 +1,8 @@
 mod dwarf;
 mod layout;
 mod panel;
+mod project;
+mod setup;
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectSection, ObjectSegment, ObjectSymbol};
 use serde::Serialize;
@@ -272,12 +274,21 @@ fn run(elf: &Path, out: &Path) -> Result<u8> {
 }
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    const USAGE: &str = "Usage: embassy-elf INPUT_ELF OUTPUT.js";
+    const USAGE: &str = "Usage: embassy-elf [--setup [PROJECT.jdebug]]\n       embassy-elf INPUT_ELF OUTPUT.js\n       embassy-elf --project-file PROJECT.jdebug OUTPUT.js\n       embassy-elf --project-open|--project-refresh PROJECT_DIR OUTPUT.js";
     if args.as_slice() == ["--help"] || args.as_slice() == ["-h"] {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
     let result = (|| {
+        if args.is_empty() || args.first().is_some_and(|a| a == "--setup") {
+            ensure!(args.len() <= 2, "{USAGE}");
+            setup::open(args.get(1).map(std::path::PathBuf::from))?;
+            return Ok(0);
+        }
+        if args.first().is_some_and(|a| a == "--project-file") {
+            ensure!(args.len() == 3, "{USAGE}");
+            return run(&project::firmware(Path::new(&args[1]))?, Path::new(&args[2]));
+        }
         if args.first().is_some_and(|a| a == "--panel") {
             ensure!(
                 args.len() == 3,
@@ -288,6 +299,14 @@ fn main() -> ExitCode {
                 args[2].to_str().context("Invalid port")?.parse()?,
             )?;
             return Ok(0);
+        }
+        if args.first().is_some_and(|a| a == "--project-open" || a == "--project-refresh") {
+            ensure!(args.len() == 3, "{USAGE}");
+            return project::analyze(
+                Path::new(&args[1]),
+                Path::new(&args[2]),
+                args[0] == "--project-open",
+            );
         }
         if args.len() != 2 {
             bail!("{USAGE}")
