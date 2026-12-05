@@ -4,7 +4,6 @@ on:
   push:
     tags: ['v*']
     branches: [main]
-    paths: ['.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -15,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
+      ref: ${{ steps.resolve.outputs.ref }}
+      publish: ${{ steps.resolve.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,9 +31,14 @@ jobs:
             echo "The tag must match the analyzer version." >&2
             exit 1
           fi
-          if git show-ref --verify --quiet "refs/tags/$tag" && ! gh release view "$tag" >/dev/null 2>&1; then
-            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+            echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   build:
     needs: version
@@ -49,7 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.version.outputs.tag }}
+          ref: ${{ needs.version.outputs.ref }}
       - name: Select native stable Rust
         run: rustup default stable
       - name: Build and test analyzer
@@ -59,9 +65,7 @@ jobs:
           for command in build test; do
             if ! cargo "$command" --release --locked --manifest-path analyzer/Cargo.toml > cargo.log 2>&1; then
               cat cargo.log
-              tail -45 cargo.log | while IFS= read -r line; do
-                echo "::error title=cargo $command::${line%$'\r'}"
-              done
+              python -c 'import pathlib,sys; lines=pathlib.Path("cargo.log").read_text(errors="replace").splitlines()[-32:]; print("::error title=cargo "+sys.argv[1]+"::"+"%0A".join(line.replace("%","%25") for line in lines))' "$command"
               exit 1
             fi
             tail -8 cargo.log
@@ -79,6 +83,7 @@ jobs:
 
   publish:
     needs: [version, build]
+    if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
