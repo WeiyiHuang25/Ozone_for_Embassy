@@ -53,9 +53,19 @@ jobs:
       - name: Select native stable Rust
         run: rustup default stable
       - name: Build and test analyzer
+        shell: bash
         run: |
-          cargo build --release --locked --manifest-path analyzer/Cargo.toml
-          cargo test --release --locked --manifest-path analyzer/Cargo.toml
+          set -euo pipefail
+          for command in build test; do
+            if ! cargo "$command" --release --locked --manifest-path analyzer/Cargo.toml > cargo.log 2>&1; then
+              cat cargo.log
+              tail -45 cargo.log | while IFS= read -r line; do
+                echo "::error title=cargo $command::${line%$'\r'}"
+              done
+              exit 1
+            fi
+            tail -8 cargo.log
+          done
       - name: Smoke test and package
         env:
           RELEASE_TAG: ${{ needs.version.outputs.tag }}
