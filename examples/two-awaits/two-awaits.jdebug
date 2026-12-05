@@ -1,0 +1,278 @@
+// Example for STM32F407VG. Use the same ELF in File.Open and Process.Exec.
+static int EmbassyApplied;
+static int EmbassyEnabled;
+static int EmbassyUseAnalyzer;
+
+static int EmbassyPanelButton;
+static int EmbassyPanelButtonPosition;
+static int EmbassyPanelPending;
+static int EmbassyPanelOwner;
+static int EmbassyPanelRevision;
+
+// Custom toolbar positions are one-based. This project's first custom button
+// belongs to Embassy. Register any permanent preceding buttons before refresh.
+void EmbassyPanelEnable(int enabled) {
+  if ((EmbassyEnabled == 0) || (EmbassyApplied != 1)) {
+    enabled = 0;
+  }
+  if (enabled && (EmbassyPanelButton == 0)) {
+    if (Toolbar.AddCustomButton("Embassy Tasks", "EmbassyOpenPanel()") == 0) {
+      EmbassyPanelButton = EmbassyPanelButtonPosition;
+      Toolbar.Show("Custom");
+    }
+  } else if ((enabled == 0) && EmbassyPanelButton) {
+    EmbassyPanelPending = 0;
+    EmbassyPanelOwner = 0;
+    Util.Log("Embassy panel closed");
+    Toolbar.RemoveCustomButton(EmbassyPanelButton);
+    EmbassyPanelButton = 0;
+  }
+}
+
+int EmbassyPanelActive(void) {
+  return (EmbassyEnabled != 0) && (EmbassyApplied == 1) && (EmbassyPanelButton > 0);
+}
+
+int EmbassyOpenPanel(void) {
+  int status;
+  if ((EmbassyPanelActive() == 0)) {
+    return -1;
+  }
+  if (EmbassyPanelOwner) {
+    Util.Log("Embassy panel focus");
+  }
+  EmbassyPanelPending = 1;
+  status = Process.Exec("$(ProjectDir)/../../analyzer/target/release/embassy-elf", "--panel \"$(ProjectDir)/target/ozone/embassy-panel.csv\" 19200", 0);
+  if (status < 0) {
+    EmbassyPanelPending = 0;
+    Util.Error("Could not start Embassy Tasks. Check the host analyzer path.", 0);
+  }
+  return status;
+}
+
+int EmbassyPanelExport(int owner) {
+  int loaded;
+  int exported;
+  int restored;
+  if ((owner == 0) || (owner != EmbassyPanelOwner) || (EmbassyPanelActive() == 0)) {
+    return -1;
+  }
+  EmbassyPanelRevision = EmbassyPanelRevision + 1;
+  if (Debug.IsHalted() != 1) {
+    Util.Log("Embassy panel disconnected");
+    return 0;
+  }
+  if (EmbassyApplied == 1) {
+    loaded = Project.SetOSPlugin("$(ProjectDir)/target/ozone/Embassy.generated.panel.js");
+    if (loaded < 0) {
+      Util.Log("Embassy panel export failed");
+      return -1;
+    }
+  }
+  Window.Show("Embassy");
+  Window.WaitForUpdateComplete(1000);
+  exported = Window.Export("Embassy", "$(ProjectDir)/target/ozone/embassy-panel.csv");
+  if (EmbassyApplied == 1) {
+    restored = Project.SetOSPlugin("$(ProjectDir)/target/ozone/Embassy.generated.js");
+    if (restored < 0) {
+      EmbassyPanelEnable(0);
+      return -1;
+    }
+  }
+  if (exported < 0) {
+    Util.Log("Embassy panel export failed");
+    return -1;
+  }
+  Util.LogHex("Embassy panel snapshot ", EmbassyPanelRevision);
+  return 0;
+}
+
+int EmbassyPanelBind(int owner) {
+  if ((owner <= 0) || (EmbassyPanelPending == 0) || (EmbassyPanelActive() == 0)) {
+    return -1;
+  }
+  EmbassyPanelPending = 0;
+  EmbassyPanelOwner = owner;
+  Util.LogHex("Embassy panel bound ", owner);
+  return EmbassyPanelExport(owner);
+}
+
+void EmbassyPanelEnd(int owner) {
+  if (owner == EmbassyPanelOwner) {
+    EmbassyPanelOwner = 0;
+  }
+}
+
+// The window may navigate only after this project approves its current stop.
+int EmbassyPanelJump(int owner, int revision) {
+  if ((owner <= 0) || (owner != EmbassyPanelOwner) || (revision != EmbassyPanelRevision) || (EmbassyPanelActive() == 0)) {
+    Util.Log("Embassy panel stale location");
+    return -1;
+  }
+  Util.LogHex("Embassy panel go ", owner);
+  return 0;
+}
+
+// SmartView is registered by path. Replace any previously active detail decoder
+// even when the external analyzer is unavailable during a reload.
+void EmbassyClearDetails(void) {
+  if (EmbassyApplied == 1) {
+    File.Open("$(ProjectDir)/../../ozone/Inactive.js");
+    // SaveCopyAs takes a literal output path relative to the project in 3.40j.
+    File.SaveCopyAs("$(ProjectDir)/../../ozone/Inactive.js", "target/ozone/Embassy.generated.smartview.js");
+    File.Close("$(ProjectDir)/../../ozone/Inactive.js");
+    Project.SetSmartViewPlugin("$(ProjectDir)/target/ozone/Embassy.generated.smartview.js");
+  }
+}
+
+int EmbassyRefresh(int firstLoad) {
+  int status;
+  int cached;
+  int loaded;
+  int notify;
+  if (EmbassyUseAnalyzer) {
+    status = Process.Exec("$(ProjectDir)/../../analyzer/target/release/embassy-elf", "\"$(ProjectDir)/target/thumbv7em-none-eabihf/debug/two-awaits\" \"$(ProjectDir)/target/ozone/Embassy.generated.js\"", 120000);
+  } else {
+    status = 20;
+    if (Elf.GetExprValue("sizeof(embassy_executor::raw::TaskHeader)") > 0) {
+      status = 34;
+    }
+  }
+  // Ozone 3.40j requires explicit grouping of comparisons with && and ||.
+  cached = (status >= 96) && (status <= 99);
+  if (cached) {
+    status = status - 64;
+  }
+  if (status == 20) {
+    EmbassyPanelEnable(0);
+    if ((EmbassyApplied == 1) || (EmbassyApplied == -1)) {
+      EmbassyClearDetails();
+      Project.SetOSPlugin("$(ProjectDir)/../../ozone/Inactive.js");
+    }
+    EmbassyApplied = 0;
+    return 0;
+  }
+  if (EmbassyEnabled == 0) {
+    EmbassyPanelEnable(0);
+    if ((EmbassyApplied == 1) || (EmbassyApplied == -1)) {
+      EmbassyClearDetails();
+      Project.SetOSPlugin("$(ProjectDir)/../../ozone/Inactive.js");
+    }
+    if (firstLoad || (EmbassyUseAnalyzer && (cached == 0)) || (EmbassyApplied != 2)) {
+      if (((status >= 32) && (status <= 35)) || (Elf.GetExprValue("sizeof(embassy_executor::raw::TaskHeader)") > 0)) {
+        Util.Error("Embassy was detected. Set EmbassyEnabled to 1 in the project script to enable the RTOS view.", 0);
+      }
+    }
+    EmbassyApplied = 2;
+    return 0;
+  }
+  if (EmbassyUseAnalyzer == 0) {
+    EmbassyPanelEnable(0);
+    EmbassyClearDetails();
+    Project.SetOSPlugin("$(ProjectDir)/../../ozone/Embassy.js");
+    if (firstLoad || (EmbassyApplied != -1)) {
+      Util.Error("Embassy was detected. Basic task discovery is active. The executor version and await locations are unverified.", 0);
+    }
+    EmbassyApplied = -1;
+    return 0;
+  }
+  if ((status < 32) || (status > 35)) {
+    EmbassyPanelEnable(0);
+    EmbassyClearDetails();
+    if (Elf.GetExprValue("sizeof(embassy_executor::raw::TaskHeader)") <= 0) {
+      if ((EmbassyApplied == 1) || (EmbassyApplied == -1)) {
+        Project.SetOSPlugin("$(ProjectDir)/../../ozone/Inactive.js");
+      }
+      EmbassyApplied = 0;
+      return 0;
+    }
+    Project.SetOSPlugin("$(ProjectDir)/../../ozone/Embassy.js");
+    if ((EmbassyApplied != -1) || firstLoad) {
+      Util.Error("ELF analysis failed. Basic task discovery is active. See the console for details.", 0);
+    }
+    EmbassyApplied = -1;
+    return 0;
+  }
+  notify = firstLoad || (cached == 0) || (EmbassyApplied != 1);
+  loaded = Project.SetOSPlugin("$(ProjectDir)/target/ozone/Embassy.generated.js");
+  if (loaded < 0) {
+    EmbassyPanelEnable(0);
+    EmbassyClearDetails();
+    Project.SetOSPlugin("$(ProjectDir)/../../ozone/Embassy.js");
+    EmbassyApplied = -1;
+    Util.Error("Cannot load the generated Embassy script. Basic task discovery is active.", 0);
+    return 0;
+  }
+  loaded = Project.SetSmartViewPlugin("$(ProjectDir)/target/ozone/Embassy.generated.smartview.js");
+  EmbassyApplied = 1;
+  EmbassyPanelEnable(1);
+  if (EmbassyPanelOwner) {
+    EmbassyPanelRevision = EmbassyPanelRevision + 1;
+    Util.Log("Embassy panel halted");
+  }
+  if (loaded < 0) {
+    if (notify) {
+      Util.Error("Embassy task details could not be loaded. See the console and Embassy diagnostics.", 0);
+    }
+    return 0;
+  }
+  if (notify == 0) {
+    return 0;
+  }
+  if (status == 33) {
+    Util.Error("The Embassy version is unverified. Trying the latest supported parser. See Embassy diagnostics for version details.", 0);
+  } else if (status == 34) {
+    Util.Error("Embassy was detected. Some task layouts or await locations could not be confirmed. See Embassy diagnostics.", 0);
+  } else if (status == 35) {
+    Util.Error("The Embassy version is unverified and some task layouts or await locations could not be confirmed. See Embassy diagnostics.", 0);
+  }
+  return 0;
+}
+
+void OnProjectLoad(void) {
+  EmbassyPanelButtonPosition = 1;
+  EmbassyEnabled = 1;
+  EmbassyUseAnalyzer = 1;
+  Project.SetDevice("STM32F407VG");
+  Project.SetHostIF("USB", "");
+  Project.SetTargetIF("SWD");
+  Project.SetTIFSpeed("4 MHz");
+  File.Open("$(ProjectDir)/target/thumbv7em-none-eabihf/debug/two-awaits");
+}
+
+void AfterProjectLoad(void) {
+  EmbassyRefresh(1);
+}
+
+// Normal hot reload and download. Preserve existing project callbacks when integrating.
+void BeforeTargetDownload(void) {
+  EmbassyRefresh(0);
+}
+
+// Explicit same-path reimport, including while disconnected.
+void EmbassyReload(void) {
+  if (File.Open("$(ProjectDir)/target/thumbv7em-none-eabihf/debug/two-awaits") == 0) {
+    EmbassyRefresh(0);
+  }
+}
+
+void AfterTargetHalt(void) {
+  if (EmbassyPanelOwner) {
+    EmbassyPanelRevision = EmbassyPanelRevision + 1;
+    Util.Log("Embassy panel halted");
+  }
+}
+
+void BeforeTargetResume(void) {
+  if (EmbassyPanelOwner) {
+    EmbassyPanelRevision = EmbassyPanelRevision + 1;
+    Util.Log("Embassy panel running");
+  }
+}
+
+void AfterTargetDisconnect(void) {
+  if (EmbassyPanelOwner) {
+    EmbassyPanelRevision = EmbassyPanelRevision + 1;
+    Util.Log("Embassy panel disconnected");
+  }
+}

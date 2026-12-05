@@ -1,0 +1,16 @@
+[package]
+name = "two-awaits"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7"
+embassy-executor = { version = "=0.10.0", features = ["platform-cortex-m", "executor-thread"] }
+embassy-sync = "0.8"
+embassy-futures = "0.1.2"
+
+[profile.dev]
+debug = 2
+opt-level = 1
